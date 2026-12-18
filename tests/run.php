@@ -13,6 +13,9 @@ require __DIR__ . '/../src/Exceptions/ApiException.php';
 require __DIR__ . '/../src/Exceptions/RateLimitException.php';
 require __DIR__ . '/../src/Exceptions/ConnectionException.php';
 require __DIR__ . '/../src/Client.php';
+require __DIR__ . '/../src/Support/RateCalculator.php';
+require __DIR__ . '/../src/Support/MoneyFormatter.php';
+require __DIR__ . '/../src/Data/IsoCurrencies.php';
 
 use LovraTech\ExchangeRates\Cache\FileCache;
 use LovraTech\ExchangeRates\Client;
@@ -206,6 +209,44 @@ test('enabledCurrencies reads from status endpoint', function (): void {
     $payload = json_encode(['success' => true, 'status' => 'operational', 'enabled_currencies' => ['USD', 'EGP', 'SAR']]);
     $client = new Client(transport: mockTransport(['/status' => ['status' => 200, 'body' => $payload, 'headers' => []]]));
     ok($client->enabledCurrencies() === ['USD', 'EGP', 'SAR']);
+});
+
+test('RateCalculator converts between rates sharing a base', function (): void {
+    $result = LovraTech\ExchangeRates\Support\RateCalculator::convert(100, 0.0185, 0.0159);
+    ok(abs($result - (100 / 0.0185 * 0.0159)) < 0.000001);
+    ok(abs(LovraTech\ExchangeRates\Support\RateCalculator::convert(54.14, 1.0, 0.01847) - 1.0) < 0.001, 'base currency conversion wrong');
+});
+
+test('RateCalculator rejects zero and negative source rates', function (): void {
+    $threw = false;
+    try {
+        LovraTech\ExchangeRates\Support\RateCalculator::convert(100, 0, 1);
+    } catch (InvalidArgumentException $e) {
+        $threw = true;
+    }
+    ok($threw);
+});
+
+test('MoneyFormatter formats with symbol positions and decimals', function (): void {
+    ok(LovraTech\ExchangeRates\Support\MoneyFormatter::format(2749.5, 2, '$', 'before') === '$2,749.50');
+    ok(LovraTech\ExchangeRates\Support\MoneyFormatter::format(2749.5, 0, null) === '2,750');
+    ok(LovraTech\ExchangeRates\Support\MoneyFormatter::format(123.456, 3, 'KWD', 'before') === 'KWD123.456', '3-decimal currency wrong');
+    ok(LovraTech\ExchangeRates\Support\MoneyFormatter::round(2749.567, 2) === 2749.57);
+    ok(LovraTech\ExchangeRates\Support\MoneyFormatter::round(2749.567, 0) === 2750.0);
+});
+
+test('MoneyFormatter places symbol after number in after-position', function (): void {
+    $out = LovraTech\ExchangeRates\Support\MoneyFormatter::format(2749.5, 2, 'EGP sym', 'after');
+    ok($out === '2,749.50 EGP sym', 'after-position format wrong: ' . $out);
+});
+
+test('IsoCurrencies decimals exceptions match ISO 4217', function (): void {
+    ok(LovraTech\ExchangeRates\Data\IsoCurrencies::decimals('USD') === 2 && LovraTech\ExchangeRates\Data\IsoCurrencies::decimals('EGP') === 2);
+    ok(LovraTech\ExchangeRates\Data\IsoCurrencies::decimals('JPY') === 0, 'JPY must be zero-decimal');
+    ok(LovraTech\ExchangeRates\Data\IsoCurrencies::decimals('KWD') === 3 && LovraTech\ExchangeRates\Data\IsoCurrencies::decimals('BHD') === 3, 'Gulf dinars must be 3-decimal');
+    ok(LovraTech\ExchangeRates\Data\IsoCurrencies::symbol('USD') === '$');
+    ok(LovraTech\ExchangeRates\Data\IsoCurrencies::name('EGP', 'ar') !== null, 'Arabic name missing');
+    ok(LovraTech\ExchangeRates\Data\IsoCurrencies::decimals('XXX_UNKNOWN') === 2, 'unknown currencies must fall back to 2');
 });
 
 echo "\n{$passed} passed, {$failed} failed\n";

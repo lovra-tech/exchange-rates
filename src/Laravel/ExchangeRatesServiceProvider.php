@@ -5,6 +5,8 @@ namespace LovraTech\ExchangeRates\Laravel;
 
 use Illuminate\Support\ServiceProvider;
 use LovraTech\ExchangeRates\Client;
+use LovraTech\ExchangeRates\Laravel\Console\CurrenciesCommand;
+use LovraTech\ExchangeRates\Laravel\Console\SyncCurrenciesCommand;
 
 final class ExchangeRatesServiceProvider extends ServiceProvider
 {
@@ -26,6 +28,12 @@ final class ExchangeRatesServiceProvider extends ServiceProvider
         });
 
         $this->app->alias(Client::class, 'lovra-exchange-rates');
+
+        $this->app->singleton(CurrencyManager::class, function ($app): CurrencyManager {
+            return new CurrencyManager($app->make(Client::class));
+        });
+
+        $this->app->alias(CurrencyManager::class, 'lovra-currencies');
     }
 
     public function boot(): void
@@ -34,6 +42,15 @@ final class ExchangeRatesServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__ . '/../../config/exchange-rates.php' => config_path('exchange-rates.php'),
             ], 'exchange-rates-config');
+
+            $this->publishes([
+                __DIR__ . '/../../database/migrations/create_currencies_table.php' => database_path('migrations/' . date('Y_m_d_His') . '_create_currencies_table.php'),
+            ], 'exchange-rates-migrations');
+
+            $this->commands([
+                SyncCurrenciesCommand::class,
+                CurrenciesCommand::class,
+            ]);
         }
     }
 }

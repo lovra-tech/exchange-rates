@@ -41,4 +41,14 @@ return [
     |--------------------------------------------------------------------------
     */
     'timeout' => (int) env('LOVRA_EXCHANGE_TIMEOUT', 10),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Currencies table name (Laravel currency management module)
+    |--------------------------------------------------------------------------
+    | The optional database module stores merchant-managed currencies here.
+    | Change it before running the migration if your product already uses
+    | a different table name.
+    */
+    'currencies_table' => env('LOVRA_CURRENCIES_TABLE', 'currencies'),
 ];

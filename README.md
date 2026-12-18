@@ -104,6 +104,104 @@ In Laravel the package uses your framework cache store automatically (Redis, Mem
 
 ---
 
+## Currency management module (for sellable products)
+
+> Built for multi-currency products: stores, platforms, restaurant and pharmacy systems.
+> The merchant picks a default currency, freezes custom rates when needed, and
+> customizes how every currency looks to their customers — all from one table.
+
+The API is the rates **feed**; this module is the merchant-facing **currency system**.
+Once synced, every conversion and price display runs 100% locally from your database —
+the storefront never waits on the network and never breaks if the API is unreachable.
+
+### Setup
+
+```bash
+php artisan vendor:publish --tag=exchange-rates-migrations
+php artisan migrate
+```
+
+The table name is configurable (`currencies` by default) via `currencies_table` in the config — change it **before** migrating if your product already uses another name.
+
+### The table
+
+| Column | Purpose |
+|---|---|
+| `code` | ISO 4217 code — fixed, links to the API |
+| `name` / `symbol` | Editable display data ("دولار أمريكي", "ج.م", "$") |
+| `symbol_position` | `before` ($100) or `after` (100 ج.م) |
+| `decimals` | ISO precision — 0 for JPY, 3 for KWD, 2 for most |
+| `rate` | 1 unit of the **default** currency expressed in this one |
+| `auto_update` | `true` = synced from API · `false` = merchant's frozen manual rate |
+| `is_enabled` | Visible to customers |
+| `is_default` | The shop main currency — exactly one |
+| `synced_at` | Last successful sync stamp |
+
+### Usage
+
+```php
+use LovraTech\ExchangeRates\Laravel\Facades\Currencies;
+
+// First currency added becomes the shop default automatically:
+Currencies::add('EGP');   // seeded with Arabic name, symbol and ISO precision
+Currencies::add('USD');   // live rate pulled once, relative to EGP
+Currencies::add('SAR');
+
+// The merchant freezes their own dollar price (very common need):
+Currencies::setManualRate('USD', 0.02);   // "1 USD = 50 of my currency", never auto-updated again
+Currencies::enableAutoUpdate('USD');      // unfreeze later if wanted
+
+// Customize how currencies look to customers:
+Currencies::updateDisplay('USD', ['symbol' => '$', 'symbol_position' => 'before']);
+
+// Storefront operations — pure local DB math, zero network:
+Currencies::convert(100, 'USD', 'EGP');           // uses the MANUAL rate when frozen
+Currencies::convertExact(100, 'USD', 'KWD');      // rounded to 3 decimals automatically
+Currencies::format(2749.5, 'EGP');                // "2,749.50 ج.م"
+Currencies::convertAndFormat(100, 'USD', 'EGP');  // "5,000.00 ج.م"
+```
+
+### Automatic syncing
+
+One command syncs **all** auto-update currencies in **one** API request:
+
+```bash
+php artisan exchange-rates:sync
+```
+
+Schedule it in `routes/console.php` (or `app/Console/Kernel.php`) using the Laravel scheduler you already run — no extra cron entry needed:
+
+```php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('exchange-rates:sync')->everyFifteenMinutes();
+```
+
+What sync guarantees:
+
+- Rates are fetched with the shop **default currency as base** — stored rates are always "per 1 unit of my currency".
+- Manual currencies (`auto_update = false`) are **never touched**.
+- If the API is down or a currency is missing, stored rates are kept and reported — the shop never loses prices.
+- The default currency is always locked at rate `1.0` (enforced in the model itself).
+
+### Managing from the console
+
+```bash
+php artisan exchange-rates:currencies              # table of everything: rates, modes, last sync
+php artisan exchange-rates:currencies add AED      # pull live rate + ISO defaults
+php artisan exchange-rates:currencies add USD --name="دولار جمركي" --symbol="$$"
+php artisan exchange-rates:currencies remove AED
+```
+
+### Edge cases handled for you
+
+- First currency added becomes default automatically — no empty-system state.
+- The default currency cannot be disabled or removed, and its rate is always 1.
+- ISO 4217 decimal precision is built in: JPY formats with no decimals, KWD with three.
+- Re-adding a currency never overwrites merchant-customized names or symbols.
+
+---
+
 ## How the caching protects you (and the service)
 
 Every response flows through this pipeline:
@@ -172,6 +270,37 @@ $client->status();                   // حالة الخدمة وآخر تحدي�
 
 في Laravel استخدم `ExchangeRates::rate('EGP')` مباشرة بعد التثبيت — التسجيل تلقائي، والكاش يعمل على نفس مخزن الكاش عندك تلقائيًا.
 
+### نظام إدارة العملات (للمنتجات المباعة)
+
+موديول اختياري للمتاجر والمنصات — جدول عملات + تزامن تلقائي + أسعار يدوية + تخصيص العرض:
+
+```bash
+php artisan vendor:publish --tag=exchange-rates-migrations
+php artisan migrate
+```
+
+```php
+use LovraTech\ExchangeRates\Laravel\Facades\Currencies;
+
+Currencies::add('EGP');                  // أول عملة تصبح الافتراضية تلقائيًا
+Currencies::add('USD');                  // يجلب السعر الحي مرة واحدة
+Currencies::setManualRate('USD', 0.02);  // تثبيت سعر الدولار يدويًا — لا يتحدث تلقائيًا أبدًا
+Currencies::updateDisplay('EGP', ['symbol' => 'جنيه']);  // تخصيص ما يراه الجمهور
+
+// كل عمليات الواجهة محلية 100% من الجدول — بدون أي اتصال بالشبكة:
+Currencies::convert(100, 'USD', 'EGP');
+Currencies::format(2749.5, 'EGP');           // "2,749.50 ج.م"
+Currencies::convertAndFormat(100, 'USD', 'EGP');
+```
+
+والتزامن التلقائي بأمر واحد يحدث كل العملات في طلب واحد (العملات اليدوية لا تُمس):
+
+```php
+Schedule::command('exchange-rates:sync')->everyFifteenMinutes();
+```
+
+التفاصيل الكاملة في قسم "Currency management module" أعلاه.
+
 ملاحظات مهمة:
 
 - التحويل لأي عملة أساس يتم حسابيًا على السيرفر — لا توجد تكلفة إضافية ولا حدود.
@@ -184,7 +313,8 @@ $client->status();                   // حالة الخدمة وآخر تحدي�
 
 ```bash
 php tests/run.php           # unit tests (offline, mock transport)
-php tests/integration.php   # optional: live test against production
+php tests/integration.php   # currency module tests (real Eloquent + SQLite in-memory)
+php tests/live.php          # optional: live test against production
 ```
 
 ## License

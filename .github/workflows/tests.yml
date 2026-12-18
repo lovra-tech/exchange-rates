@@ -15,8 +15,12 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: curl, json
+          extensions: curl, json, sqlite, pdo_sqlite
       - name: Lint
         run: find src config tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Install dev dependencies
+        run: composer install --no-interaction --no-progress
       - name: Unit tests
         run: php tests/run.php
+      - name: Database integration tests
+        run: php tests/integration.php
